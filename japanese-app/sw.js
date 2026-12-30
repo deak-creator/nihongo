@@ -1,6 +1,6 @@
 /* Offline support: serve from cache immediately, refresh the cache in the background.
    Bump CACHE whenever the app changes so phones pick up the new version. */
-const CACHE = 'nihongo-v3';
+const CACHE = 'nihongo-v4';
 const ASSETS = ['./', './index.html', './style.css', './app.js', './data.js', './notes.js', './manifest.json',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 
