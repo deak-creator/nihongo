@@ -1,10 +1,13 @@
-/* Offline support: serve from cache immediately, refresh the cache in the background. */
-const CACHE = 'nihongo-v1';
+/* Offline support: serve from cache immediately, refresh the cache in the background.
+   Bump CACHE whenever the app changes so phones pick up the new version. */
+const CACHE = 'nihongo-v2';
 const ASSETS = ['./', './index.html', './style.css', './app.js', './data.js', './manifest.json',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE)
+    .then(c => c.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
@@ -13,7 +16,8 @@ self.addEventListener('activate', e => {
 });
 self.addEventListener('fetch', e => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin || url.searchParams.has('demo')) return;
   e.respondWith(caches.open(CACHE).then(async cache => {
     const cached = await cache.match(req, { ignoreSearch: true });
     const network = fetch(req).then(res => { if (res.ok) cache.put(req, res.clone()); return res; })
