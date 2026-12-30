@@ -237,7 +237,7 @@ function render() {
 const speakBtn = text => hasSpeech() ? `<button class="say" onclick="event.stopPropagation();App.say('${jsq(text)}')" aria-label="Play audio">🔊</button>` : '';
 function jpBlock(c, big) {
   const showReading = settings.furigana && !c.isKana && c.reading !== c.jp;
-  return `<div class="jp ${big ? 'big' : ''} ${c.jp.length > 6 ? 'long' : ''}">${showReading ? `<div class="furi">${esc(c.reading)}</div>` : ''}${esc(c.jp)}</div>`;
+  return `<div class="jp ${big ? 'big' : ''}" style="--n:${[...c.jp].length}">${showReading ? `<div class="furi">${esc(c.reading)}</div>` : ''}${esc(c.jp)}</div>`;
 }
 function sentenceBlock(c) {
   if (!c.sentence) return '';
@@ -413,9 +413,13 @@ function makeOptions(card, pool, answerOf, promptOf) {
 }
 const norm = s => s.toLowerCase().replace(/[^a-z]/g, '').replace(/nn/g, 'n').replace(/([aeiou])\1/g, '$1').replace(/ou/g, 'o');
 const ALTS = { shi: ['si'], chi: ['ti'], tsu: ['tu'], fu: ['hu'], ji: ['zi', 'di'], zu: ['du'], wo: ['o'] };
+const PARTICLE_ALTS = [[/\bwa\b/g, 'ha'], [/\bo\b/g, 'wo'], [/\be\b/g, 'he']];
 function isTypedCorrect(input, expected) {
   const n = norm(input);
-  return [expected, ...(ALTS[expected] || [])].some(e => norm(e) === n);
+  const options = [expected, ...(ALTS[expected] || [])];
+  /* in phrases, accept the particle spelt as written (は ha, を wo) as well as said (wa, o) */
+  if (/\s/.test(expected)) PARTICLE_ALTS.forEach(([re, alt]) => { if (re.test(expected)) options.push(expected.replace(re, alt)); re.lastIndex = 0; });
+  return options.some(e => norm(e) === n);
 }
 
 /* A question object: { card, kind: 'recog'|'recall'|'type'|'listen', prompt, answer, options } */
@@ -438,7 +442,8 @@ function questionHTML(q, st, onAnswer) {
     body = `<form onsubmit="${onAnswer}.typed(event)"><input id="typed" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="type romaji…" ${answered ? 'disabled' : ''} value="${esc(st.raw || '')}" class="${answered ? (correct ? 'right' : 'wrong') : ''}">
       ${answered ? '' : '<button class="primary wide">Check</button>'}</form>`;
   } else {
-    body = `<div class="options">${q.options.map((o, idx) => {
+    const stack = q.options.some(o => [...o].length > (q.kind === 'recall' ? 5 : 14));
+    body = `<div class="options ${stack ? 'stack' : ''}">${q.options.map((o, idx) => {
       let cls = '';
       if (answered) { if (o === q.answer) cls = 'right'; else if (o === st.chosen) cls = 'wrong'; }
       const jpOpt = q.kind === 'recall';
