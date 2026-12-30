@@ -100,8 +100,10 @@ nav button.active { color: var(--accent); font-weight: 700; }
 /* cards */
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--card-radius); padding: 22px 16px; text-align: center; box-shadow: var(--shadow); position: relative; margin-bottom: 12px; }
 .card small { color: var(--muted); display: block; }
-.jp { font-family: var(--jp-font); font-size: 40px; line-height: 1.2; word-break: keep-all; }
-.jp.big { font-size: 72px; } .jp.big.long { font-size: 34px; }
+.jp { font-family: var(--jp-font); font-size: 40px; line-height: 1.2; overflow-wrap: anywhere; max-width: 100%; }
+/* shrink long words and phrases so they always fit the card (--n = number of characters) */
+.jp.big { font-size: clamp(24px, calc((min(100vw, 560px) - 80px) / var(--n, 1)), 72px); }
+.furi { overflow-wrap: anywhere; }
 .furi { font-size: 18px; color: var(--muted); margin-bottom: 2px; }
 .romaji { font-size: 20px; color: var(--accent); margin-top: 8px; }
 .meaning { font-size: 18px; margin-top: 4px; }
@@ -164,7 +166,11 @@ nav button.active { color: var(--accent); font-weight: 700; }
 
 .options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .opt { padding: 16px 8px; border-radius: var(--btn-radius); background: var(--card); border: 2px solid var(--line); font-size: 16px; min-height: 64px; }
+.opt { overflow-wrap: anywhere; line-height: 1.3; }
 .opt.jp-opt { font-family: var(--jp-font); font-size: 22px; }
+.options.stack { grid-template-columns: 1fr; }
+.options.stack .opt { min-height: 52px; padding: 12px; }
+.options.stack .opt.jp-opt { font-size: 19px; }
 .opt.right, input.right { border-color: var(--ok) !important; background: color-mix(in srgb, var(--ok) 18%, var(--card)); }
 .opt.wrong, input.wrong { border-color: var(--bad) !important; background: color-mix(in srgb, var(--bad) 18%, var(--card)); }
 .opt:disabled { opacity: 1; }
@@ -177,7 +183,7 @@ input:focus { border-color: var(--accent); }
 .words li { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); cursor: pointer; }
 .words li:last-child { border-bottom: 0; }
 .words li:active { background: var(--accent-2); }
-.w-jp { font-family: var(--jp-font); font-size: 22px; min-width: 38%; display: flex; flex-direction: column; }
+.w-jp { font-family: var(--jp-font); font-size: 22px; min-width: 38%; max-width: 50%; overflow-wrap: anywhere; display: flex; flex-direction: column; }
 .w-jp small, .w-en small { font-size: 13px; color: var(--muted); }
 .w-en { flex: 1; display: flex; flex-direction: column; font-size: 15px; }
 .w-en .w-s { font-family: var(--jp-font); margin-top: 2px; }
@@ -245,10 +251,10 @@ h2 small, .section-title small { font-size: .55em; color: var(--muted); font-wei
 .vocab th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 2px solid var(--line); }
 .vocab td { padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; cursor: pointer; }
 .vocab tr:active td { background: var(--accent-2); }
-.v-jp { font-family: var(--jp-font); font-size: 19px; white-space: nowrap; }
+.v-jp { font-family: var(--jp-font); font-size: 19px; overflow-wrap: anywhere; min-width: 3em; }
 .v-jp small { display: block; font-size: 12px; color: var(--muted); }
 .kana-big { font-size: 34px; line-height: 1; }
-.v-ro { color: var(--accent-alt); font-size: 14px; white-space: nowrap; }
+.v-ro { color: var(--accent-alt); font-size: 14px; overflow-wrap: anywhere; }
 .v-en { font-size: 14px; }
 .v-en small { color: var(--muted); line-height: 1.35; display: block; }
 .readlist { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
@@ -259,3 +265,6 @@ h2 small, .section-title small { font-size: .55em; color: var(--muted); font-wei
 .result-sheet { text-align: center; padding: 20px 16px; margin-top: 10px; }
 .result-sheet h2 { font-family: var(--jp-font); }
 .result-sheet .big-num small { font-size: 16px; color: var(--muted); }
+
+.vocab { table-layout: auto; } .vocab td { word-break: normal; }
+#typed { min-width: 0; }
