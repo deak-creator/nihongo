@@ -1,28 +1,37 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="sakura">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Nihongo · Learn Japanese</title>
-  <meta name="description" content="Learn hiragana, katakana and Japanese vocabulary with flashcards and quizzes.">
+  <meta name="description" content="Learn hiragana, katakana and Japanese vocabulary with guided lessons, spaced repetition and quizzes.">
   <meta name="theme-color" content="#d7263d">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Nihongo">
+  <script>
+    /* apply the saved style before anything draws, so there is no flash */
+    try { var t = new URLSearchParams(location.search).get('theme') || (JSON.parse(localStorage.getItem('nihongo.settings') || '{}').theme); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+    /* if something breaks, show a message instead of a blank white screen */
+    window.addEventListener('error', function (e) {
+      var m = document.getElementById('main');
+      if (m && !m.children.length) m.innerHTML = '<div id="boot-error"><h2>Something went wrong 😕</h2><p>' + String(e.message || 'Could not load the app') + '</p><p>Try pulling down to refresh, or press Ctrl+Shift+R on a computer.</p></div>';
+    });
+  </script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main id="main"></main>
   <div id="toast" role="status"></div>
   <nav>
-    <button data-tab="home"><span>🏠</span>Home</button>
-    <button data-tab="kana"><span>あ</span>Kana</button>
+    <button data-tab="home"><span>🏠</span>Learn</button>
     <button data-tab="review"><span>🃏</span>Review</button>
     <button data-tab="quiz"><span>❓</span>Quiz</button>
+    <button data-tab="kana"><span>あ</span>Kana</button>
     <button data-tab="words"><span>📖</span>Words</button>
   </nav>
   <noscript>This app needs JavaScript enabled.</noscript>
