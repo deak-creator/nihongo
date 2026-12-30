@@ -29,14 +29,13 @@
   <div class="row" id="row"></div>
   <script>
     var THEMES = [
+      ['washi', 'Washi & Ink', 'Traditional paper and brush-ink look, like a printed textbook.', '#c8402a'],
       ['sakura', 'Sakura', 'Clean and calm, cherry red. Follows your phone\'s light/dark mode.', '#d7263d'],
-      ['playful', 'Playful', 'Bright, chunky 3D buttons and bold colours, like Duolingo.', '#58cc02'],
-      ['washi', 'Washi & Ink', 'Traditional paper and brush-ink look with a red stamp.', '#c8402a'],
       ['neon', 'Neon Tokyo', 'Dark night-city vibe with glowing pink and cyan.', '#ff3d8b'],
       ['zen', 'Zen', 'Minimal black and white, nothing to distract you, like Anki.', '#111111']
     ];
-    var current = 'sakura';
-    try { current = JSON.parse(localStorage.getItem('nihongo.settings') || '{}').theme || 'sakura'; } catch (e) {}
+    var current = 'washi';
+    try { current = JSON.parse(localStorage.getItem('nihongo.settings') || '{}').theme || 'washi'; } catch (e) {}
     document.getElementById('row').innerHTML = THEMES.map(function (t) {
       return '<div class="opt"><div class="phone ' + (t[0] === current ? 'chosen' : '') + '"><iframe loading="lazy" src="index.html?demo=1&theme=' + t[0] + '" title="' + t[1] + '"></iframe></div>' +
         '<h2>' + t[1] + (t[0] === current ? ' (current)' : '') + '</h2><p>' + t[2] + '</p>' +
