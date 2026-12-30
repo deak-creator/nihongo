@@ -1,1 +1,2 @@
 # nihongo
+Japanese learning app
