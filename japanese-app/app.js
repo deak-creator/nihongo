@@ -1,5 +1,5 @@
 'use strict';
-/* global KANA_ROWS, DAKU_ROWS, VOCAB, MNEMONICS */
+/* global KANA_ROWS, DAKU_ROWS, VOCAB, MNEMONICS, NOTES */
 
 /* ---------- utilities ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -33,9 +33,8 @@ const store = {
 
 /* ---------- themes ---------- */
 const THEMES = [
+  { id: 'washi', name: 'Washi & Ink', desc: 'Traditional paper and brush-ink look, like a printed textbook.', color: '#c8402a' },
   { id: 'sakura', name: 'Sakura', desc: 'Clean and calm, cherry red. Follows your phone\'s light/dark mode.', color: '#d7263d' },
-  { id: 'playful', name: 'Playful', desc: 'Bright, chunky buttons and bold colours, like Duolingo.', color: '#58cc02' },
-  { id: 'washi', name: 'Washi & Ink', desc: 'Traditional paper and brush-ink look with a red stamp.', color: '#c8402a' },
   { id: 'neon', name: 'Neon Tokyo', desc: 'Dark night-city vibe with glowing pink and cyan.', color: '#ff3d8b' },
   { id: 'zen', name: 'Zen', desc: 'Minimal black and white, nothing to distract you, like Anki.', color: '#111111' },
 ];
@@ -43,8 +42,10 @@ const THEMES = [
 /* ---------- state ---------- */
 let progress = store.get('progress', {});
 let lessonsDone = store.get('lessons', {});
-const settings = Object.assign({ theme: 'sakura', speech: true, rate: 0.85, furigana: true, romaji: 'auto', dailyGoal: 20 }, store.get('settings', {}));
-const stats = Object.assign({ reviews: 0, correct: 0, lastDay: null, streak: 0, freezes: 0, today: { day: null, count: 0, fresh: 0 } }, store.get('stats', {}));
+const settings = Object.assign({ theme: 'washi', speech: true, rate: 0.85, furigana: true, romaji: 'auto' }, store.get('settings', {}));
+const STATS0 = { reviews: 0, correct: 0, lastDay: null, daysStudied: 0, today: { day: null, count: 0, fresh: 0 } };
+const stats = Object.assign({}, STATS0, store.get('stats', {}));
+if (stats.daysStudied == null || (!stats.daysStudied && stats.streak)) stats.daysStudied = stats.streak || 0; /* older versions counted a streak */
 const saveSettings = () => store.set('settings', settings);
 const saveStats = () => store.set('stats', stats);
 
@@ -56,28 +57,15 @@ function applyTheme() {
   if (meta) meta.content = t.id === 'neon' ? '#0d0b1e' : t.id === 'zen' ? '#ffffff' : t.id === 'washi' ? '#f3ead8' : t.color;
 }
 
-/* Streak with forgiveness: every 7-day streak earns a "freeze" (max 2) that covers a missed day. */
+/* A simple study record: the number of days you have studied (no streaks to lose). */
 function markStudied(n = 1, fresh = 0) {
   const today = dayKey();
-  if (stats.lastDay !== today) {
-    const missed = stats.lastDay ? daysBetween(stats.lastDay, today) - 1 : -1;
-    if (missed === 0) stats.streak++;
-    else if (missed > 0 && missed <= stats.freezes) { stats.freezes -= missed; stats.streak++; }
-    else stats.streak = 1;
-    stats.lastDay = today;
-    if (stats.streak % 7 === 0) stats.freezes = Math.min(2, stats.freezes + 1);
-  }
+  if (stats.lastDay !== today) { stats.daysStudied++; stats.lastDay = today; }
   if (stats.today.day !== today) stats.today = { day: today, count: 0, fresh: 0 };
   stats.today.count += n;
   stats.today.fresh += fresh;
   saveStats();
 }
-function currentStreak() {
-  if (!stats.lastDay) return 0;
-  const missed = daysBetween(stats.lastDay, dayKey()) - 1;
-  return missed <= 0 || missed <= stats.freezes ? stats.streak : 0;
-}
-const todayCount = () => stats.today.day === dayKey() ? stats.today.count : 0;
 const todayFresh = () => stats.today.day === dayKey() ? stats.today.fresh : 0;
 
 /* ---------- decks ---------- */
@@ -152,13 +140,25 @@ const UNITS = [
   wordUnit('Phrases', '💬', 5),
 ];
 const LESSONS = UNITS.flatMap(u => u.lessons.map(l => Object.assign(l, { unit: u })));
-LESSONS.forEach((l, i) => { l.index = i; });
+LESSONS.forEach((l, i) => { l.index = i; l.num = i + 1; });
+UNITS.forEach((u, i) => { u.num = i + 1; u.notes = NOTES[u.id] || null; });
+const KANA_LESSON = l => l.cards[0].isKana;
 
 /* Lessons whose items were all learned before (e.g. older app version) count as done. */
 LESSONS.forEach(l => { if (!lessonsDone[l.id] && l.cards.every(c => progress[c.id])) lessonsDone[l.id] = true; });
 store.set('lessons', lessonsDone);
-const isUnlocked = l => l.index === 0 || !!lessonsDone[LESSONS[l.index - 1].id];
 const nextLesson = () => LESSONS.find(l => !lessonsDone[l.id]);
+const PASS_MARK = 0.8;
+const lessonScore = l => typeof lessonsDone[l.id] === 'object' ? lessonsDone[l.id] : null;
+const KANJI_NUM = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+const kanjiNum = n => n <= 10 ? KANJI_NUM[n] : n < 20 ? '十' + KANJI_NUM[n - 10] : KANJI_NUM[Math.floor(n / 10)] + '十' + KANJI_NUM[n % 10];
+/* Words written only with kana you have met by this lesson: reading practice for kana lessons. */
+function readableWords(l) {
+  const known = new Set(['ー']);
+  LESSONS.slice(0, l.index + 1).filter(KANA_LESSON).forEach(x => x.cards.forEach(c => known.add(c.jp)));
+  const fresh = new Set(l.cards.map(c => c.jp));
+  return ALL_VOCAB.filter(w => w.reading.length <= 7 && [...w.reading].every(ch => known.has(ch)) && [...w.reading].some(ch => fresh.has(ch))).slice(0, 8);
+}
 
 /* ---------- speech ---------- */
 let jaVoice = null;
@@ -243,53 +243,50 @@ function sentenceBlock(c) {
   if (!c.sentence) return '';
   return `<div class="sentence" onclick="event.stopPropagation();App.say('${jsq(c.sentence)}')"><div class="s-jp">${esc(c.sentence)} ${hasSpeech() ? '🔊' : ''}</div><div class="s-en">${esc(c.sentenceEn)}</div></div>`;
 }
-function ring(value, max, label) {
-  const pct = Math.min(1, max ? value / max : 0);
-  const r = 26, circ = 2 * Math.PI * r;
-  return `<svg class="ring" viewBox="0 0 64 64" aria-label="${label}"><circle cx="32" cy="32" r="${r}" class="ring-bg"/><circle cx="32" cy="32" r="${r}" class="ring-fg" stroke-dasharray="${circ}" stroke-dashoffset="${circ * (1 - pct)}"/><text x="32" y="37" text-anchor="middle">${pct >= 1 ? '✓' : value}</text></svg>`;
-}
-
-const NODE_OFFSETS = [0, 44, 66, 44, 0, -44, -66, -44];
 const VIEWS = {
   home() {
     const due = dueCards().length;
     const next = nextLesson();
-    const goal = settings.dailyGoal;
-    const done = todayCount();
     const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
     const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
     const wotd = ALL_VOCAB[Math.abs([...dayKey()].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) | 0, 7)) % ALL_VOCAB.length];
-    let globalNode = 0;
-    const path = UNITS.map(u => {
-      const doneN = u.lessons.filter(l => lessonsDone[l.id]).length;
-      const nodes = u.lessons.map(l => {
-        const state = lessonsDone[l.id] ? 'done' : (next && next.id === l.id) ? 'current' : isUnlocked(l) ? 'open' : 'locked';
-        const x = NODE_OFFSETS[globalNode++ % NODE_OFFSETS.length];
-        return `<div class="node-wrap" style="--x:${x}px"><button class="node ${state}" onclick="App.openLesson(${l.index})" aria-label="${esc(l.title)}">${state === 'done' ? '✓' : state === 'locked' ? '🔒' : esc(u.icon)}</button>${state === 'current' ? '<span class="node-tag">START</span>' : ''}<small>${esc(l.title)}</small></div>`;
+    const doneN = LESSONS.filter(l => lessonsDone[l.id]).length;
+    const learned = Object.keys(progress).length;
+    const contents = UNITS.map(u => {
+      const rows = u.lessons.map(l => {
+        const sc = lessonScore(l);
+        const isNext = next && next.id === l.id;
+        const mark = lessonsDone[l.id] ? `<span class="mark ok">${sc ? Math.round(100 * sc.score / sc.total) + '%' : '済'}</span>` : isNext ? '<span class="mark next">次</span>' : '<span class="mark"></span>';
+        return `<li><button class="toc-row ${isNext ? 'is-next' : ''} ${lessonsDone[l.id] ? 'is-done' : ''}" onclick="App.openLesson(${l.index})"><span class="toc-num">第${kanjiNum(l.num)}課</span><span class="toc-title">${esc(l.title)}</span>${mark}</button></li>`;
       }).join('');
-      return `<section class="unit"><header class="unit-head"><span class="unit-icon">${esc(u.icon)}</span><div><b>${esc(u.title)}</b><small>${doneN}/${u.lessons.length} lessons</small></div></header><div class="path">${nodes}</div></section>`;
+      return `<section class="toc-unit"><h3 class="toc-head"><span>第${kanjiNum(u.num)}章</span> ${esc(u.title)}${u.notes ? `<small>${esc(u.notes.heading)}</small>` : ''}</h3><ol class="toc">${rows}</ol></section>`;
     }).join('');
     return `
-      <header class="hero"><h1>こんにちは!</h1><p>${done >= goal ? 'Daily goal done. 素晴らしい!' : 'A little every day is the secret.'}</p>
-        <button class="icon-btn gear" onclick="App.tab('settings')" aria-label="Settings">⚙️</button></header>
-      <section class="stats">
-        <div class="stat"><b>🔥 ${currentStreak()}</b><span>day streak${stats.freezes ? ` · ❄️${stats.freezes}` : ''}</span></div>
-        <div class="stat"><b>${due}</b><span>reviews due</span></div>
-        <div class="stat goal">${ring(done, goal, 'Daily goal')}<span>goal ${Math.min(done, goal)}/${goal}</span></div>
+      <header class="masthead"><div><h1>日本語</h1><p>A course in Japanese</p></div>
+        <button class="icon-btn gear" onclick="App.tab('settings')" aria-label="Settings">⚙</button></header>
+      <section class="card plan">
+        <h3>今日の勉強 · Today's study</h3>
+        <ol class="plan-list">
+          <li class="${due ? '' : 'struck'}"><b>復習 Review</b> ${due ? `${due} card${due > 1 ? 's' : ''} due` : 'nothing due'}</li>
+          <li><b>新しい課 New lesson</b> ${next ? `第${kanjiNum(next.num)}課 · ${esc(next.title)}` : 'course complete'}</li>
+        </ol>
+        <p class="hint">Review first, then study one new lesson: read the notes and vocabulary, then complete the exercises.</p>
+        ${due ? `<button class="primary wide" onclick="App.startReview()">Begin review (${due})</button>` : ''}
+        ${next ? `<button class="${due ? 'secondary' : 'primary'} wide" onclick="App.openLesson(${next.index})">Open 第${kanjiNum(next.num)}課</button>` : ''}
+        ${todayFresh() >= 15 ? '<p class="hint">You have studied a lot of new material today. Tomorrow, review before starting another lesson.</p>' : ''}
       </section>
-      ${due ? `<button class="primary wide" onclick="App.startReview()">Review ${due} card${due > 1 ? 's' : ''}</button>` : ''}
-      ${next ? `<button class="${due ? 'secondary' : 'primary'} wide" onclick="App.openLesson(${next.index})">${lessonsDone[LESSONS[0].id] ? 'Next lesson' : 'Start your first lesson'} · ${esc(next.title)}</button>` : '<p class="hint center">You\'ve finished every lesson. Keep up your reviews! 🎉</p>'}
-      ${todayFresh() >= 15 ? '<p class="hint center">You\'ve learned lots of new items today. Doing your reviews tomorrow will help them stick.</p>' : ''}
-      ${path}
+      <p class="record">Days studied <b>${stats.daysStudied}</b> · Lessons <b>${doneN}/${LESSONS.length}</b> · Items learned <b>${learned}</b></p>
+      <h2 class="section-title">目次 <small>Contents</small></h2>
+      ${contents}
       <section class="card wotd" onclick="App.say('${jsq(wotd.reading)}')">
-        <small>Word of the day 🔊</small>
+        <small>今日の言葉 · Word of the day</small>
         ${jpBlock(wotd, true)}
         <div class="romaji">${esc(wotd.romaji)}</div>
         <div class="meaning">${esc(wotd.meaning)}</div>
         ${sentenceBlock(wotd)}
       </section>
-      ${!standalone && deferredInstall ? '<button class="secondary wide" onclick="App.install()">📲 Install app</button>' : ''}
-      ${!standalone && isIOS ? '<p class="hint center">📲 To install: tap <b>Share</b> then <b>Add to Home Screen</b>.</p>' : ''}
+      ${!standalone && deferredInstall ? '<button class="secondary wide" onclick="App.install()">Install app</button>' : ''}
+      ${!standalone && isIOS ? '<p class="hint center">To install: tap <b>Share</b> then <b>Add to Home Screen</b>.</p>' : ''}
     `;
   },
 
@@ -306,7 +303,7 @@ const VIEWS = {
     };
     const grid = g => `<div class="grid">${g.map(r => r.map(cell).join('')).join('')}</div>`;
     return `
-      <h2>Kana chart</h2>
+      <h2>五十音 <small>Kana chart</small></h2>
       <div class="seg"><button class="${!chartKata ? 'on' : ''}" onclick="App.chart(false)">Hiragana</button><button class="${chartKata ? 'on' : ''}" onclick="App.chart(true)">Katakana</button></div>
       <p class="hint">Tap a character to hear it and see its memory trick.</p>
       <div id="kana-tip" class="tip" hidden></div>
@@ -327,12 +324,12 @@ const VIEWS = {
     }).join('');
     const when = nextDueIn();
     return `
-      <h2>Reviews</h2>
+      <h2>復習 <small>Review</small></h2>
       <p class="hint">Reviews bring back what you've learned just before you'd forget it. Try to recall the answer <b>before</b> you reveal it.</p>
       <section class="stages">${stageBars}</section>
       ${due ? `<button class="primary wide" onclick="App.startReview()">Start · ${due} due</button>`
-        : `<div class="card empty-state"><div class="big-emoji">🌸</div><b>All caught up!</b><p class="hint">${when ? `Next review in ${when}.` : 'Finish a lesson to add cards here.'}</p></div>
-           ${nextLesson() ? `<button class="secondary wide" onclick="App.openLesson(${nextLesson().index})">Do a lesson instead</button>` : ''}`}
+        : `<div class="card empty-state"><b>No cards due.</b><p class="hint">${when ? `Next review in ${when}.` : 'Finish a lesson to add cards here.'}</p></div>
+           ${nextLesson() ? `<button class="secondary wide" onclick="App.openLesson(${nextLesson().index})">Study the next lesson</button>` : ''}`}
       <h3>By deck</h3>
       <ul class="decklist">${Object.values(DECKS).map(d => `<li><span>${esc(d.name)}</span><span class="bar small"><i style="width:${Math.round(100 * learnedCount(d.cards) / d.cards.length)}%"></i></span><small>${learnedCount(d.cards)}/${d.cards.length}</small></li>`).join('')}</ul>
     `;
@@ -345,8 +342,8 @@ const VIEWS = {
     const isKana = DECKS[quizCfg.deck].cards[0].isKana;
     const noVoice = !hasSpeech();
     return `
-      <h2>Quiz</h2>
-      <p class="hint">Free practice on any deck. Typing the answer makes you recall it, which sticks better than picking from a list.</p>
+      <h2>試験 <small>Test</small></h2>
+      <p class="hint">Test yourself on any section. Writing the answer makes you recall it, which is more effective than choosing from a list.</p>
       <h3>Deck</h3><div class="chips">${deckChips}</div>
       <h3>Answer style</h3>
       <div class="seg three"><button class="${quizCfg.mode === 'choice' ? 'on' : ''}" onclick="App.qcfg('mode','choice')">Choose</button><button class="${quizCfg.mode === 'type' ? 'on' : ''}" onclick="App.qcfg('mode','type')">Type romaji</button><button class="${quizCfg.mode === 'listen' ? 'on' : ''}" ${noVoice ? 'disabled' : ''} onclick="App.qcfg('mode','listen')">Listen 🎧</button></div>
@@ -372,7 +369,7 @@ const VIEWS = {
         </li>`).join('')}</ul>`;
     }).join('');
     return `
-      <h2>Word list</h2>
+      <h2>辞書 <small>Dictionary</small></h2>
       <input id="search" type="search" placeholder="Search English, romaji or Japanese…" value="${esc(wordFilter)}" oninput="App.search(this.value)">
       <div id="wordlist">${sections || '<p class="hint">No matches.</p>'}</div>
     `;
@@ -386,8 +383,6 @@ const VIEWS = {
       <div class="themes">${THEMES.map(t => `<button class="theme-pick ${current === t.id ? 'on' : ''}" onclick="App.set('theme','${t.id}')"><span class="swatch" data-swatch="${t.id}"></span><b>${t.name}</b><small>${t.desc}</small></button>`).join('')}</div>
       <a class="secondary wide center-text" href="preview.html">Compare all styles side by side</a>
       <h3>Learning</h3>
-      <label class="row">Daily goal (cards) <select onchange="App.set('dailyGoal', +this.value)">
-        ${[10, 20, 30, 50].map(n => `<option ${settings.dailyGoal === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <label class="row">Show romaji <select onchange="App.set('romaji', this.value)">
         <option value="auto" ${settings.romaji === 'auto' ? 'selected' : ''}>Until I know hiragana</option>
         <option value="always" ${settings.romaji === 'always' ? 'selected' : ''}>Always</option>
@@ -397,7 +392,7 @@ const VIEWS = {
       <label class="row">Speak Japanese audio <input type="checkbox" ${settings.speech ? 'checked' : ''} onchange="App.set('speech', this.checked)"></label>
       <label class="row">Speech speed <input type="range" min="0.5" max="1.2" step="0.05" value="${settings.rate}" onchange="App.set('rate', +this.value); App.say('はじめまして')"></label>
       ${!jaVoice && 'speechSynthesis' in window ? '<p class="hint">⚠️ No Japanese voice found on this device. Add one in your phone\'s text-to-speech settings to hear audio.</p>' : ''}
-      <p class="hint">Total reviews: ${stats.reviews} · Accuracy: ${stats.reviews ? Math.round(100 * stats.correct / stats.reviews) : 0}% · Streak freezes: ${stats.freezes} (earn one every 7 days)</p>
+      <p class="hint">Total reviews: ${stats.reviews} · Accuracy: ${stats.reviews ? Math.round(100 * stats.correct / stats.reviews) : 0}% · Days studied: ${stats.daysStudied}</p>
       <button class="danger wide" onclick="App.reset()">Reset all progress</button>
       <button class="secondary wide" onclick="App.tab('home')">Back</button>
     `;
@@ -451,103 +446,141 @@ function questionHTML(q, st, onAnswer) {
     }).join('')}</div>`;
   }
   const c = q.card;
-  const fb = answered ? `<p class="feedback ${correct ? 'ok' : 'bad'}">${correct ? '正解! Correct · ' : 'Answer: '}<b>${esc(c.jp)}</b> ${c.isKana ? '= ' + esc(c.romaji) : `(${esc(c.romaji)}) = ${esc(c.meaning)}`}</p>
+  const fb = answered ? `<p class="feedback ${correct ? 'ok' : 'bad'}">${correct ? '○ 正解 Correct · ' : '× Incorrect. The answer is '}<b>${esc(c.jp)}</b> ${c.isKana ? '= ' + esc(c.romaji) : `(${esc(c.romaji)}) = ${esc(c.meaning)}`}</p>
     ${!correct && c.mnemonic ? `<p class="tip">💡 ${esc(c.mnemonic)}</p>` : ''}
     <button class="primary wide" onclick="${onAnswer}.next()">Continue →</button>` : '';
   return `<section class="card prompt" ${q.kind !== 'listen' ? `onclick="App.say('${jsq(c.reading)}')"` : ''}>${promptHTML}</section>${body}${fb}`;
 }
 
-/* ---------- lessons: learn → practise until right → added to reviews ---------- */
+/* ---------- lessons, textbook style: study page → numbered exercises → marked result ---------- */
 function openLesson(i) {
   const l = LESSONS[i];
   if (!l) return;
-  if (!isUnlocked(l) && !lessonsDone[l.id] && !confirm('Skip ahead to this lesson? You can still go back to earlier ones.')) return;
-  lessonRun = { lesson: l, phase: 'intro', i: 0 };
+  lessonRun = { lesson: l, phase: 'study' };
   setTab('lesson');
-  speak(l.cards[0].reading);
 }
-function startPractice() {
+function notesHTML(u, open) {
+  if (!u.notes) return '';
+  const pts = u.notes.points.map(pt => `<h4>${esc(pt.h)}</h4><p>${esc(pt.p)}</p>${(pt.ex || []).map(e => {
+    const [jp, ro, en] = e.split('|');
+    return `<div class="example" onclick="App.say('${jsq(jp)}')"><div class="s-jp">${esc(jp)}${hasSpeech() ? ' 🔊' : ''}</div><div class="s-ro">${esc(ro)}</div><div class="s-en">${esc(en)}</div></div>`;
+  }).join('')}`).join('');
+  return `<details class="notes" ${open ? 'open' : ''}><summary>解説 Notes · ${esc(u.notes.heading)}</summary>${pts}</details>`;
+}
+function studyPage(l) {
+  const u = l.unit;
+  const firstOfUnit = u.lessons[0] === l;
+  const ro = showRomaji();
+  const rows = l.cards.map(c => `
+    <tr onclick="App.say('${jsq(c.reading)}')">
+      <td class="v-jp">${c.isKana ? `<span class="kana-big">${esc(c.jp)}</span>` : `${esc(c.jp)}${c.reading !== c.jp ? `<small>${esc(c.reading)}</small>` : ''}`}</td>
+      <td class="v-ro">${esc(c.romaji)}</td>
+      <td class="v-en">${c.isKana ? `<small>${esc(c.mnemonic)}</small>` : esc(c.meaning)}</td>
+    </tr>`).join('');
+  let practice = '';
+  if (KANA_LESSON(l)) {
+    const words = readableWords(l);
+    if (words.length) practice = `<h3>読む練習 · Reading practice</h3><p class="hint">You can now read these words. Read each one aloud, then tap to check.</p>
+      <ul class="readlist">${words.map(w => `<li><details onclick="App.say('${jsq(w.reading)}')"><summary>${esc(w.reading)}</summary>${esc(w.romaji)} · ${esc(w.meaning)}</details></li>`).join('')}</ul>`;
+  } else {
+    practice = `<h3>例文 · Example sentences</h3><ol class="examples">${l.cards.filter(c => c.sentence).map(c => `
+      <li class="example" onclick="App.say('${jsq(c.sentence)}')"><div class="s-jp">${esc(c.sentence)}${hasSpeech() ? ' 🔊' : ''}</div><div class="s-en">${esc(c.sentenceEn)}</div></li>`).join('')}</ol>`;
+  }
+  const prev = LESSONS[l.index - 1];
+  return `
+    <div class="topline"><button class="link" onclick="App.exitLesson()">← Contents</button><span>第${kanjiNum(u.num)}章 ${esc(u.title)}</span></div>
+    <header class="lesson-head"><span class="seal">第${kanjiNum(l.num)}課</span><h2>${esc(l.title)}</h2></header>
+    ${prev && !lessonsDone[prev.id] ? `<p class="hint">The previous lesson (第${kanjiNum(prev.num)}課) is not finished yet. Lessons build on each other, so you may want to do it first.</p>` : ''}
+    ${notesHTML(u, firstOfUnit)}
+    <h3>${KANA_LESSON(l) ? '新しい字 · New characters' : '単語 · Vocabulary'}</h3>
+    <p class="hint">Tap a row to hear it. Say each item aloud${KANA_LESSON(l) ? ' and write it out a few times by hand' : ''}.</p>
+    <table class="vocab"><thead><tr><th>${KANA_LESSON(l) ? 'Kana' : 'Japanese'}</th><th>${KANA_LESSON(l) || ro ? 'Romaji' : 'Romaji'}</th><th>${KANA_LESSON(l) ? 'Memory aid' : 'Meaning'}</th></tr></thead><tbody>${rows}</tbody></table>
+    ${practice}
+    <button class="primary wide" onclick="App.startExercises()">練習問題 · Begin the exercises</button>
+    <p class="hint center">${l.cards.length * 3} questions in three parts. Score ${Math.round(PASS_MARK * 100)}% or more to complete the lesson.</p>`;
+}
+const EX_PARTS = {
+  recog: { t: '練習 A · Reading', d: 'Choose the correct meaning.' },
+  recall: { t: '練習 B · Recall', d: 'Choose the correct Japanese.' },
+  listen: { t: '練習 B · Listening', d: 'Listen and choose what you heard.' },
+  type: { t: '練習 C · Writing', d: 'Write the reading in romaji.' },
+};
+function startExercises() {
   const l = lessonRun.lesson;
   const pool = [...l.cards, ...DECKS[l.cards[0].deck].cards];
-  const voice = hasSpeech() && jaVoice;
-  const qs = [];
-  l.cards.forEach(c => qs.push(buildQuestion(c, 'recog', pool)));
-  l.cards.forEach(c => qs.push(buildQuestion(c, voice && Math.random() < 0.4 ? 'listen' : 'recall', pool)));
-  l.cards.forEach(c => qs.push(buildQuestion(c, 'type', pool)));
-  Object.assign(lessonRun, { phase: 'practice', queue: [...shuffle(qs.slice(0, l.cards.length)), ...shuffle(qs.slice(l.cards.length))], total: qs.length, done: 0, mistakes: 0, answered: false });
-  render();
+  const second = hasSpeech() && jaVoice ? 'listen' : 'recall';
+  const qs = [
+    ...shuffle(l.cards).map(c => buildQuestion(c, 'recog', pool)),
+    ...shuffle(l.cards).map(c => buildQuestion(c, second, pool)),
+    ...shuffle(l.cards).map(c => buildQuestion(c, 'type', pool)),
+  ];
+  Object.assign(lessonRun, { phase: 'exercise', qs, i: 0, score: 0, wrong: [], answered: false });
+  render(); window.scrollTo(0, 0);
   autoListen();
 }
 function autoListen() {
-  const q = lessonRun && lessonRun.phase === 'practice' ? lessonRun.queue[0] : quiz && quiz.qs[quiz.i];
+  const q = lessonRun && lessonRun.phase === 'exercise' ? lessonRun.qs[lessonRun.i] : quiz && quiz.qs[quiz.i];
   if (q && q.kind === 'listen') setTimeout(() => speak(q.prompt), 250);
 }
-function finishLesson() {
-  const l = lessonRun.lesson;
-  let added = 0;
-  l.cards.forEach(c => { if (!progress[c.id]) { progress[c.id] = { box: 1, due: Date.now() + FIRST_REVIEW }; added++; } });
-  store.set('progress', progress);
-  lessonsDone[l.id] = true;
-  store.set('lessons', lessonsDone);
-  markStudied(l.cards.length, added);
-  lessonRun.phase = 'done';
-  lessonRun.added = added;
-  render();
+function finishExercises() {
+  const r = lessonRun, l = r.lesson;
+  r.passed = r.score / r.qs.length >= PASS_MARK;
+  r.added = 0;
+  if (r.passed) {
+    l.cards.forEach(c => { if (!progress[c.id]) { progress[c.id] = { box: 1, due: Date.now() + FIRST_REVIEW }; r.added++; } });
+    store.set('progress', progress);
+    const best = lessonScore(l);
+    if (!best || r.score / r.qs.length > best.score / best.total) lessonsDone[l.id] = { score: r.score, total: r.qs.length };
+    store.set('lessons', lessonsDone);
+  }
+  markStudied(l.cards.length, r.added);
+  r.phase = 'result';
+  render(); window.scrollTo(0, 0);
 }
 function lessonView() {
   const r = lessonRun;
   if (!r) { tab = 'home'; return VIEWS.home(); }
   const l = r.lesson;
-  if (r.phase === 'intro') {
-    const c = l.cards[r.i];
+  if (r.phase === 'study') return studyPage(l);
+  if (r.phase === 'exercise') {
+    const q = r.qs[r.i];
+    const part = EX_PARTS[q.kind];
+    const desc = KANA_LESSON(l) ? part.d.replace('meaning', 'reading').replace('the reading in romaji', 'the sound in romaji') : part.d;
+    const n = l.cards.length;
     return `
-      <div class="topline"><button class="link" onclick="App.exitLesson()">✕ Close</button><span>${esc(l.unit.title)} · New ${r.i + 1}/${l.cards.length}</span></div>
-      <div class="dots">${l.cards.map((_, k) => `<i class="${k <= r.i ? 'on' : ''}"></i>`).join('')}</div>
-      <section class="card flash intro" onclick="App.say('${jsq(c.reading)}')">
-        <span class="badge">NEW</span>
-        ${jpBlock(c, true)}
-        <div class="romaji">${esc(c.romaji)} ${hasSpeech() ? '🔊' : ''}</div>
-        ${!c.isKana ? `<div class="meaning">${esc(c.meaning)}</div>` : ''}
-        ${c.mnemonic ? `<p class="tip">💡 ${esc(c.mnemonic)}</p>` : ''}
-        ${sentenceBlock(c)}
-      </section>
-      <div class="pair">
-        <button class="secondary" ${r.i === 0 ? 'disabled' : ''} onclick="App.lessonStep(-1)">← Back</button>
-        <button class="primary" onclick="App.lessonStep(1)">${r.i === l.cards.length - 1 ? 'Practise →' : 'Next →'}</button>
-      </div>`;
-  }
-  if (r.phase === 'practice') {
-    const q = r.queue[0];
-    const pct = Math.round(100 * r.done / (r.done + r.queue.length));
-    return `
-      <div class="bar"><i style="width:${pct}%"></i></div>
-      <div class="topline"><button class="link" onclick="App.exitLesson()">✕ Close</button><span>${esc(l.title)}</span></div>
+      <div class="topline"><button class="link" onclick="App.backToStudy()">← Lesson page</button><span>第${kanjiNum(l.num)}課 · ${r.i + 1}/${r.qs.length}</span></div>
+      <div class="bar"><i style="width:${Math.round(100 * r.i / r.qs.length)}%"></i></div>
+      <h3 class="ex-title">${part.t}</h3><p class="hint">${desc} (${r.i % n + 1} of ${n})</p>
       ${questionHTML(q, r, 'App.lq')}`;
   }
   const nl = nextLesson();
-  const acc = Math.round(100 * r.total / (r.total + r.mistakes));
+  const pct = Math.round(100 * r.score / r.qs.length);
+  const wrongUnique = [...new Set(r.wrong)];
   return `
-    <div class="celebrate"><div class="big-emoji">🎉</div><h2>Lesson complete!</h2>
-    <p>${r.added ? `${r.added} new item${r.added > 1 ? 's' : ''} added to your reviews. They'll come back in a few hours.` : 'Nice refresher!'}</p>
-    <section class="stats two"><div class="stat"><b>${acc}%</b><span>accuracy</span></div><div class="stat"><b>${todayCount()}/${settings.dailyGoal}</b><span>daily goal</span></div></section></div>
-    ${nl ? `<button class="primary wide" onclick="App.openLesson(${nl.index})">Next lesson · ${esc(nl.title)}</button>` : ''}
-    <button class="secondary wide" onclick="App.exitLesson()">Back to path</button>`;
+    <div class="result-sheet card">
+      <span class="seal big ${r.passed ? '' : 'fail'}">${r.passed ? '合格' : '再試験'}</span>
+      <h2>第${kanjiNum(l.num)}課 · ${esc(l.title)}</h2>
+      <p class="big-num">${r.score} / ${r.qs.length} <small>(${pct}%)</small></p>
+      <p>${r.passed ? `Passed. ${r.added ? `${r.added} item${r.added > 1 ? 's have' : ' has'} been added to your review cards; the first review is due in a few hours.` : 'These items are already in your review cards.'}`
+        : `The pass mark is ${Math.round(PASS_MARK * 100)}%. Study the lesson page again, especially the items below, then retake the exercises.`}</p>
+    </div>
+    ${wrongUnique.length ? `<h3>訂正 · Corrections</h3><table class="vocab"><tbody>${wrongUnique.map(c => `<tr onclick="App.say('${jsq(c.reading)}')"><td class="v-jp">${esc(c.jp)}${!c.isKana && c.reading !== c.jp ? `<small>${esc(c.reading)}</small>` : ''}</td><td class="v-ro">${esc(c.romaji)}</td><td class="v-en">${c.isKana ? `<small>${esc(c.mnemonic)}</small>` : esc(c.meaning)}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${r.passed && nl ? `<button class="primary wide" onclick="App.openLesson(${nl.index})">Next: 第${kanjiNum(nl.num)}課 · ${esc(nl.title)}</button>` : ''}
+    ${!r.passed ? '<button class="primary wide" onclick="App.backToStudy()">Study the lesson again</button><button class="secondary wide" onclick="App.startExercises()">Retake the exercises</button>' : ''}
+    <button class="secondary wide" onclick="App.exitLesson()">Back to contents</button>`;
 }
 function lessonAnswer(chosen, ok, raw) {
-  const r = lessonRun; const q = r.queue[0];
+  const r = lessonRun; const q = r.qs[r.i];
   if (r.answered) return;
   r.answered = true; r.correct = ok; r.chosen = chosen; r.raw = raw;
-  if (!ok) r.mistakes++;
+  if (ok) r.score++; else r.wrong.push(q.card);
   speak(q.card.reading);
   render();
-  if (ok) setTimeout(() => { if (lessonRun === r && r.answered && r.queue[0] === q) lessonNext(); }, 1000);
 }
 function lessonNext() {
-  const r = lessonRun; const q = r.queue.shift();
-  if (r.correct) r.done++;
-  else r.queue.splice(Math.min(3, r.queue.length), 0, q); /* try again shortly */
-  r.answered = false; r.chosen = null; r.raw = '';
-  if (!r.queue.length) return finishLesson();
+  const r = lessonRun;
+  r.i++; r.answered = false; r.chosen = null; r.raw = '';
+  if (r.i >= r.qs.length) return finishExercises();
   render();
   autoListen();
 }
@@ -555,7 +588,7 @@ function lessonNext() {
 /* ---------- review session ---------- */
 function startReview() {
   const due = dueCards();
-  if (!due.length) { toast('Nothing due right now 🎉'); setTab('review'); return; }
+  if (!due.length) { toast('Nothing due right now'); setTab('review'); return; }
   const queue = shuffle(due).slice(0, 100).map(c => ({ card: c, reverse: !c.isKana && progress[c.id].box >= 2 && Math.random() < 0.5 }));
   session = { queue, done: 0, flipped: false, right: 0 };
   setTab('review');
@@ -563,7 +596,7 @@ function startReview() {
 function reviewSession() {
   const s = session;
   if (!s.queue.length) {
-    return `<div class="celebrate"><div class="big-emoji">🌸</div><h2>Reviews done!</h2><p class="big-num">${s.right}/${s.done}</p><p class="hint">remembered first time</p></div>
+    return `<div class="celebrate"><h2>Review complete</h2><p class="big-num">${s.right}/${s.done}</p><p class="hint">remembered first time</p></div>
       <button class="primary wide" onclick="App.endReview()">Done</button>`;
   }
   const { card: c, reverse } = s.queue[0];
@@ -630,10 +663,10 @@ function quizView() {
   const q = quiz.qs[quiz.i];
   if (!q) {
     markStudied(0);
-    return `<div class="celebrate"><h2>Quiz complete</h2><p class="big-num">${quiz.score}/${quiz.qs.length}</p></div>
-      ${quiz.wrong.length ? `<h3>Review these</h3><ul class="words">${quiz.wrong.map(c => `<li onclick="App.say('${jsq(c.reading)}')"><div class="w-jp">${esc(c.jp)}</div><div class="w-en"><b>${esc(enSide(c))}</b><small>${esc(c.romaji)}</small></div></li>`).join('')}</ul>` : '<p class="hint center">Perfect score! 🎉</p>'}
-      <button class="primary wide" onclick="App.startQuiz()">Play again</button>
-      <button class="secondary wide" onclick="App.quitQuiz()">Change quiz</button>`;
+    return `<div class="celebrate"><h2>Test complete</h2><p class="big-num">${quiz.score}/${quiz.qs.length}</p></div>
+      ${quiz.wrong.length ? `<h3>訂正 · Corrections</h3><ul class="words">${quiz.wrong.map(c => `<li onclick="App.say('${jsq(c.reading)}')"><div class="w-jp">${esc(c.jp)}</div><div class="w-en"><b>${esc(enSide(c))}</b><small>${esc(c.romaji)}</small></div></li>`).join('')}</ul>` : '<p class="hint center">Full marks.</p>'}
+      <button class="primary wide" onclick="App.startQuiz()">Take another test</button>
+      <button class="secondary wide" onclick="App.quitQuiz()">Choose a different test</button>`;
   }
   return `
     <div class="bar"><i style="width:${Math.round(100 * quiz.i / quiz.qs.length)}%"></i></div>
@@ -676,14 +709,10 @@ window.App = {
   },
   chart(k) { chartKata = k; render(); },
   openLesson,
-  lessonStep(d) {
-    const r = lessonRun; const n = r.lesson.cards.length;
-    if (d > 0 && r.i === n - 1) return startPractice();
-    r.i = Math.max(0, Math.min(n - 1, r.i + d));
-    render(); speak(r.lesson.cards[r.i].reading);
-  },
+  startExercises,
+  backToStudy() { lessonRun.phase = 'study'; render(); window.scrollTo(0, 0); },
   exitLesson() { lessonRun = null; setTab('home'); },
-  lq: answerHandlers(() => lessonRun && lessonRun.queue[0], lessonAnswer, lessonNext),
+  lq: answerHandlers(() => lessonRun && lessonRun.qs && lessonRun.qs[lessonRun.i], lessonAnswer, lessonNext),
   qq: answerHandlers(() => quiz && quiz.qs[quiz.i], quizAnswer, quizNext),
   startReview, flip, grade: gradeCurrent,
   endReview() { session = null; render(); },
@@ -704,7 +733,7 @@ window.App = {
     if (!confirm('Reset all progress? This cannot be undone.')) return;
     progress = {}; store.set('progress', progress);
     lessonsDone = {}; store.set('lessons', lessonsDone);
-    Object.assign(stats, { reviews: 0, correct: 0, lastDay: null, streak: 0, freezes: 0, today: { day: null, count: 0, fresh: 0 } }); saveStats();
+    Object.keys(stats).forEach(k => delete stats[k]); Object.assign(stats, JSON.parse(JSON.stringify(STATS0))); saveStats();
     toast('Progress reset'); render();
   },
   async install() { if (!deferredInstall) return; deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; render(); },
@@ -713,14 +742,11 @@ window.App = {
 /* keyboard shortcuts on desktop */
 document.addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
-  const handlers = tab === 'lesson' && lessonRun && lessonRun.phase === 'practice' ? { st: lessonRun, h: App.lq }
+  const handlers = tab === 'lesson' && lessonRun && lessonRun.phase === 'exercise' ? { st: lessonRun, h: App.lq }
     : tab === 'quiz' && quiz && quiz.qs[quiz.i] ? { st: quiz, h: App.qq } : null;
   if (tab === 'review' && session && session.queue.length) {
     if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); session.flipped ? gradeCurrent(1) : flip(); }
     else if (session.flipped && ['1', '2', '3'].includes(e.key)) gradeCurrent(+e.key - 1);
-  } else if (tab === 'lesson' && lessonRun && lessonRun.phase === 'intro') {
-    if (e.key === 'ArrowRight' || e.key === 'Enter') App.lessonStep(1);
-    else if (e.key === 'ArrowLeft') App.lessonStep(-1);
   } else if (handlers) {
     if (!handlers.st.answered && /^[1-4]$/.test(e.key)) handlers.h.answer(+e.key - 1);
     else if (handlers.st.answered && e.key === 'Enter') handlers.h.next();
@@ -735,8 +761,8 @@ document.querySelectorAll('nav button').forEach(b => b.addEventListener('click',
 
 /* demo mode (style previews): sample progress kept in memory only */
 if (DEMO) {
-  LESSONS.slice(0, 6).forEach((l, i) => { lessonsDone[l.id] = true; l.cards.forEach((c, k) => { progress[c.id] = { box: 1 + ((i + k) % 6), due: k % 3 ? Date.now() + DAY : 0 }; }); });
-  Object.assign(stats, { streak: 12, lastDay: dayKey(), freezes: 1, today: { day: dayKey(), count: 14, fresh: 5 } });
+  LESSONS.slice(0, 6).forEach((l, i) => { lessonsDone[l.id] = { score: 3 * l.cards.length - (i % 3), total: 3 * l.cards.length }; l.cards.forEach((c, k) => { progress[c.id] = { box: 1 + ((i + k) % 6), due: k % 3 ? Date.now() + DAY : 0 }; }); });
+  Object.assign(stats, { daysStudied: 12, lastDay: dayKey(), today: { day: dayKey(), count: 14, fresh: 5 } });
 }
 
 applyTheme();
@@ -750,4 +776,4 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:' && !DEMO) {
 }
 
 /* exposed for tests */
-window.__test = { isTypedCorrect, norm, toKata, DECKS, LESSONS, UNITS, INTERVALS, grade, dueCards, daysBetween, markStudied, stats, progress: () => progress };
+window.__test = { readableWords, kanjiNum, startExercises, finishExercises, lessonRun: () => lessonRun, isTypedCorrect, norm, toKata, DECKS, LESSONS, UNITS, INTERVALS, grade, dueCards, daysBetween, markStudied, stats, progress: () => progress };
